@@ -28,16 +28,28 @@ import kotlin.concurrent.thread
 class MainActivity : ComponentActivity() {
 
     companion object {
-        /** True se le librerie native sono state caricate senza errori. */
+        /** True se il Bridge Rust (libbridge_jni.so) è stato caricato. */
+        var bridgeLoaded: Boolean = false
+            private set
+
+        /** True se TUTTE le librerie native (bridge + host C++) sono caricate. */
         var nativeLibsLoaded: Boolean = false
             private set
 
         init {
             // Ordine: prima il bridge Rust, poi l'host C++ che lo usa.
-            // Se una libreria manca o fallisce non crashiamo: la UI parte e il
-            // pulsante Gioca mostrerà un errore leggibile.
-            nativeLibsLoaded = try {
+            // Gli errori sono catturati SEPARATAMENTE: se manca libjvm.so (o
+            // l'host) il Bridge Rust deve comunque risultare caricato.
+            // Se una libreria manca non crashiamo: la UI parte e il pulsante
+            // Gioca mostrerà un errore leggibile.
+            bridgeLoaded = try {
                 System.loadLibrary("bridge_jni")
+                true
+            } catch (t: Throwable) {
+                false
+            }
+
+            nativeLibsLoaded = bridgeLoaded && try {
                 System.loadLibrary("starling_jvm_host")
                 true
             } catch (t: Throwable) {

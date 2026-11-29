@@ -24,18 +24,30 @@ import java.io.File
 class BridgeService : Service() {
 
     companion object {
-        /** True se le librerie native sono state caricate senza errori. */
+        /** True se il Bridge Rust (libbridge_jni.so) è stato caricato. */
+        var bridgeLoaded: Boolean = false
+            private set
+
+        /** True se TUTTE le librerie native (bridge + host C++) sono caricate. */
         var nativeLibsLoaded: Boolean = false
             private set
 
         init {
             // Ordine: prima il bridge Rust, poi l'host C++ che lo usa.
-            // Se una libreria manca o fallisce, NON facciamo crashare il
-            // servizio: onStartCommand si limita a fermarsi.
+            // Gli errori sono catturati SEPARATAMENTE: se manca libjvm.so (o
+            // l'host) il Bridge Rust deve comunque risultare caricato.
+            // Se una libreria manca NON facciamo crashare il servizio:
+            // onStartCommand si limita a fermarsi.
             // libjvm.so della JRE Android viene caricata con dlopen dall'host:
             // deve stare in nativeLibraryDir (jniLibs/arm64-v8a).
-            nativeLibsLoaded = try {
+            bridgeLoaded = try {
                 System.loadLibrary("bridge_jni")
+                true
+            } catch (t: Throwable) {
+                false
+            }
+
+            nativeLibsLoaded = bridgeLoaded && try {
                 System.loadLibrary("starling_jvm_host")
                 true
             } catch (t: Throwable) {
