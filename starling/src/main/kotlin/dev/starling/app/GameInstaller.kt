@@ -83,6 +83,9 @@ object GameInstaller {
     fun effectiveRuntimeLib(ctx: Context): File {
         val bundled = runtimeLib(ctx)
         if (bundled.exists()) return bundled
+        // Runtime scaricato automaticamente (memoria interna, dlopen-abile).
+        val downloaded = JreInstaller.libJvm(ctx)
+        if (downloaded.isFile) return downloaded
         return File(gameDir(ctx), "runtime/libjvm.so")
     }
 
@@ -128,7 +131,7 @@ object GameInstaller {
         val runtimeDir = File(root, "runtime").apply { mkdirs() }
         val version = selectedVersion(ctx)
         val versionDir = File(root, "versions/$version").apply { mkdirs() }
-        val jre = effectiveRuntimeLib(ctx)
+        var jre = effectiveRuntimeLib(ctx)
 
         fun emit(
             percent: Int,
@@ -153,13 +156,14 @@ object GameInstaller {
             // --- 1. Verifica iniziale ------------------------------------
             emit(3, "Verifica file…", "Preparazione cartelle di gioco")
             beat()
+
             emit(
                 8,
                 "Runtime Java…",
                 if (jre.exists()) {
                     "Runtime Java presente (${formatMb(jre.length())})"
                 } else {
-                    "Runtime Java non trovato: aggiungi libjvm.so in jniLibs/arm64-v8a"
+                    "Runtime Java non presente: verrà scaricato automaticamente"
                 }
             )
             beat()
@@ -171,8 +175,30 @@ object GameInstaller {
                 verifyLocal(ctx, root, libsDir, assetsDir, runtimeDir, versionDir, jre, version, ::emit)
             }
 
-            // --- 2. Controllo finale -------------------------------------
-            emit(97, "Verifica file…", "Controllo integrità completato")
+            // --- 2. Runtime Java: download automatico (una sola volta) ----
+            // Dopo la verifica dei file, così la barra resta monotona.
+            // Estratto in filesDir: la storage esterna non è dlopen-abile.
+            if (!JreInstaller.isInstalled(ctx) && !jre.exists()) {
+                try {
+                    JreInstaller.ensure(ctx) { percent, done, total, phase ->
+                        emit(
+                            90 + percent * 8 / 100,
+                            phase,
+                            "${formatMb(done)} / ${formatMb(total)}",
+                            done,
+                            total,
+                        )
+                    }
+                } catch (t: Throwable) {
+                    return InstallOutcome.Failed(
+                        "Runtime Java: ${t.message ?: "download non riuscito"}"
+                    )
+                }
+                jre = effectiveRuntimeLib(ctx)
+            }
+
+            // --- 3. Controllo finale -------------------------------------
+            emit(98, "Verifica file…", "Controllo integrità completato")
             beat()
             emit(100, "Pronto", "Minecraft $version pronto all'avvio")
 
@@ -290,7 +316,7 @@ object GameInstaller {
             val detail = if (file.exists()) {
                 "$label: presente (${formatMb(size)})"
             } else {
-                "$label: mancante — verrà creato all'avvio"
+                "$label: mancante — verrà preparato automaticamente"
             }
             emit(
                 12 + (78 * (index + 1) / checks.size),

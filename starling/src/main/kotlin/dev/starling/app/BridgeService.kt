@@ -93,7 +93,11 @@ class BridgeService : Service() {
             }
         }
 
-        val jreLib = File(applicationInfo.nativeLibraryDir, "libjvm.so")
+        val jreLib = GameInstaller.effectiveRuntimeLib(this)
+        if (!jreLib.isFile) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val ok = nativeStart(
             jreLib.absolutePath,
             bridgeJar.absolutePath,

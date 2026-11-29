@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -76,15 +77,41 @@ bool startJvmEmbedded(JNIEnv* env, const std::string& jreLib,
     //    (Scoped Storage: nessun permesso richiesto).
     std::string cp = "-Djava.class.path=" + classpath;
     std::string tmpdir = "-Djava.io.tmpdir=" + tmp;
-    JavaVMOption options[4];
-    options[0].optionString = const_cast<char*>("-Djava.awt.headless=true");
-    options[1].optionString = const_cast<char*>(cp.c_str());
-    options[2].optionString = const_cast<char*>(tmpdir.c_str());
-    options[3].optionString = const_cast<char*>("-Xss1m");
+
+    // java.home: su Android HotSpot lo deriva da /proc/self/exe (app_process),
+    // quindi per il runtime estratto in filesDir va passato esplicitamente,
+    // altrimenti cerca lib/modules nel posto sbagliato e la JVM non parte.
+    // Si attiva solo per il layout standard <home>/lib/server/libjvm.so.
+    std::string jre_home;
+    const std::string jre_suffix = "/lib/server/libjvm.so";
+    if (jreLib.size() > jre_suffix.size() &&
+        jreLib.compare(jreLib.size() - jre_suffix.size(), jre_suffix.size(),
+                       jre_suffix) == 0) {
+        jre_home = jreLib.substr(0, jreLib.size() - jre_suffix.size());
+    }
+
+    std::vector<std::string> option_strings = {
+        "-Djava.awt.headless=true",
+        cp,
+        tmpdir,
+        "-Xss1m",
+    };
+    if (!jre_home.empty()) {
+        option_strings.push_back("-Djava.home=" + jre_home);
+        option_strings.push_back("-Dsun.boot.library.path=" + jre_home + "/lib");
+        option_strings.push_back(
+            "-Djava.library.path=" + jre_home + "/lib:" + jre_home + "/lib/server");
+    }
+
+    std::vector<JavaVMOption> options(option_strings.size());
+    for (size_t i = 0; i < option_strings.size(); ++i) {
+        options[i].optionString = const_cast<char*>(option_strings[i].c_str());
+        options[i].extraInfo = nullptr;
+    }
     JavaVMInitArgs args;
     args.version = JNI_VERSION_1_8;
-    args.nOptions = 4;
-    args.options = options;
+    args.nOptions = static_cast<jint>(options.size());
+    args.options = options.data();
     args.ignoreUnrecognized = JNI_FALSE;
 
     JNIEnv* jenv = nullptr;
